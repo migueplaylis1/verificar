@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Verificador de pautas en playlists</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #181b22; --line: #2a2f3a; --text: #e8eaf0;
+    --muted: #9aa3b2; --ok: #1db954; --no: #e5534b; --warn: #e0a526; --accent: #5b8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         background: var(--bg); color: var(--text); padding: 24px; }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+  label:first-child { margin-top: 0; }
+  textarea, input[type=text], input[type=password] {
+    width: 100%; background: #0c0e12; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit; }
+  textarea { min-height: 130px; resize: vertical; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+           padding: 10px 18px; font-size: 14px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .check { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .status { font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 18px; }
+  .error { color: var(--no); }
+  .summary { font-size: 15px; margin-bottom: 8px; }
+  .summary strong { color: var(--text); }
+  .donde { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .pl { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .pl.yes { border-color: var(--ok); }
+  .pl.err { border-color: var(--warn); }
+  .cover { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #222; display: block; }
+  .cover.ph { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+  .body { padding: 12px 14px 14px; }
+  .name { font-weight: 600; font-size: 15px; margin-bottom: 4px; word-break: break-word; }
+  .meta { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; }
+  .badge.yes { background: rgba(29,185,84,.15); color: var(--ok); }
+  .badge.no { background: rgba(229,83,75,.15); color: var(--no); }
+  .badge.err { background: rgba(224,165,38,.15); color: var(--warn); }
+  .match { font-size: 13px; margin-top: 8px; }
+  .match span { color: var(--muted); }
+  a { color: var(--accent); font-size: 13px; }
+  .errmsg { font-size: 12px; color: var(--warn); margin-top: 8px; word-break: break-word; }
+  details { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  details summary { cursor: pointer; }
+  ol.howto { margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  code { background: #0c0e12; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Verificador de pautas en playlists</h1>
+  <div class="sub">Pega los links de las playlists y el nombre de la canción. Te indico en cuáles está añadida.</div>
+
+  <div class="panel">
+    <label for="links">Links de playlists (uno por línea, o separados por coma o espacio)</label>
+    <textarea id="links" placeholder="https://open.spotify.com/playlist/...&#10;https://open.spotify.com/playlist/..."></textarea>
+
+    <label for="song">Nombre de la canción</label>
+    <input type="text" id="song" placeholder="Ej: Bailando">
+
+    <label>Cuenta de Spotify</label>
+    <div class="row" style="margin-top:0">
+      <span id="conexion" class="meta" style="margin:0">Comprobando conexión…</span>
+      <button id="conectar" type="button">Conectar con Spotify</button>
+      <button id="desconectar" type="button" style="background:#2a2f3a;display:none">Desconectar</button>
+    </div>
+    <div class="hint">Se abre Spotify para que autorices la lectura de tus playlists. Las credenciales están en el servidor, no en esta página.</div>
+
+    <div class="row">
+      <button id="go">Verificar</button>
+      <label class="check"><input type="checkbox" id="parcial"> Permitir coincidencia parcial del nombre</label>
+    </div>
+    <div class="status" id="status"></div>
+
+    <details>
+      <summary>Antes de conectar</summary>
+      <ol class="howto">
+        <li>En el panel de desarrollador de Spotify, la Redirect URI debe ser exactamente la que configuraste en el servidor (por defecto <code>http://127.0.0.1:8000/callback</code>).</li>
+        <li>Si la app está en modo desarrollo, tu cuenta debe estar agregada en "Users and Access".</li>
+      </ol>
+    </details>
+  </div>
+
+  <div id="results"></div>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const btn = $('go'), statusEl = $('status'), resultsEl = $('results');
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function tarjeta(p) {
+    const imagen = p.image
+      ? '<img class="cover" src="' + esc(p.image) + '" alt="">'
+      : '<div class="cover ph">Sin imagen</div>';
+    const nombre = p.name || p.id;
+
+    if (p.error) {
+      return '<div class="pl err">' + imagen +
+        '<div class="body"><div class="name">' + esc(nombre) + '</div>' +
+        '<span class="badge err">No se pudo leer</span>' +
+        '<div class="errmsg">' + esc(p.error) + '</div>' +
+        '<div class="match"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">Abrir en Spotify</a></div>' +
+        '</div></div>';
+    }
+
+    const detalle = p.esta
+      ? '<div class="match">' + p.coincidencias.slice(0, 3).map(m =>
+          esc(m.name) + ' <span>— ' + esc(m.artists) + '</span>').join('<br>') + '</div>'
+      : '';
+    return '<div class="pl ' + (p.esta ? 'yes' : '') + '">' + imagen +
+      '<div class="body"><div class="name">' + esc(nombre) + '</div>' +
+      '<div class="meta">' + p.total_canciones + ' canciones' +
+        (p.owner ? ' · ' + esc(p.owner) : '') + '</div>' +
+      '<span class="badge ' + (p.esta ? 'yes' : 'no') + '">' +
+        (p.esta ? 'Sí está añadida' : 'No está') + '</span>' +
+      detalle +
+      '<div class="match"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">Abrir en Spotify</a></div>' +
+      '</div></div>';
+  }
+
+  function render(data) {
+    const donde = data.playlists.filter(p => p.esta).map(p => esc(p.name)).join(' · ');
+    const errores = data.playlists.filter(p => p.error).length;
+    resultsEl.innerHTML =
+      '<div class="panel">' +
+        '<div class="summary">La canción <strong>' + esc(data.cancion) + '</strong> está en <strong>' +
+          data.con_cancion + '</strong> de <strong>' + data.total + '</strong> playlists.' +
+          (errores ? ' <span style="color:var(--warn)">' + errores + ' no se pudieron leer.</span>' : '') +
+        '</div>' +
+        (donde ? '<div class="donde">Aparece en: ' + donde + '</div>' : '') +
+      '</div>' +
+      '<div class="grid">' + data.playlists.map(tarjeta).join('') + '</div>';
+  }
+
+  const conexionEl = $('conexion'), conectarBtn = $('conectar'), desconectarBtn = $('desconectar');
+
+  function mostrarConexion(conectado, configurado) {
+    if (!configurado) {
+      conexionEl.innerHTML = '<span class="error">El servidor no tiene SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET.</span>';
+      conectarBtn.disabled = true;
+    } else if (conectado) {
+      conexionEl.innerHTML = '<span style="color:var(--ok)">Cuenta conectada</span>';
+      conectarBtn.style.display = 'none';
+      desconectarBtn.style.display = '';
+    } else {
+      conexionEl.textContent = 'No conectada';
+      conectarBtn.style.display = '';
+      desconectarBtn.style.display = 'none';
+    }
+  }
+
+  async function comprobarConexion() {
+    try {
+      const res = await fetch('/api/estado');
+      const data = await res.json();
+      mostrarConexion(data.conectado, data.configurado);
+    } catch (e) {
+      conexionEl.innerHTML = '<span class="error">No pude conectar con el servidor.</span>';
+    }
+  }
+
+  conectarBtn.addEventListener('click', () => { window.location.href = '/login'; });
+
+  desconectarBtn.addEventListener('click', async () => {
+    await fetch('/api/desconectar', { method: 'POST' });
+    resultsEl.innerHTML = '';
+    statusEl.textContent = '';
+    comprobarConexion();
+  });
+
+  btn.addEventListener('click', async () => {
+    const links = $('links').value;
+    const cancion = $('song').value.trim();
+
+    if (!cancion) { statusEl.innerHTML = '<span class="error">Escribe el nombre de la canción.</span>'; return; }
+
+    btn.disabled = true;
+    resultsEl.innerHTML = '';
+    statusEl.textContent = 'Consultando Spotify…';
+
+    try {
+      const res = await fetch('/api/verificar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ links, cancion, parcial: $('parcial').checked })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const detalle = typeof data.detail === 'string' ? data.detail : 'Error al consultar.';
+        statusEl.innerHTML = '<span class="error">' + esc(detalle) + '</span>';
+        if (res.status === 401) comprobarConexion();
+        return;
+      }
+      statusEl.textContent = 'Listo.';
+      render(data);
+    } catch (e) {
+      statusEl.innerHTML = '<span class="error">No pude conectar con el servidor. ¿Está corriendo uvicorn?</span>';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  comprobarConexion();
+})();
+</script>
+</body>
+</html>
